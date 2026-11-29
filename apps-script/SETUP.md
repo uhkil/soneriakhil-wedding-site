@@ -144,19 +144,26 @@ lists `keepWarm` and `onSheetChange`. Running it again is safe.
 
 **Wedding RSVP → Guest import** copies guests in from the **Wedding Guests Master** tab
 of your original guest list. It asks for that sheet's link each time (leave it blank to
-reuse the last one). The titles row is the one with "Invite Status" in column G.
+reuse the last one).
 
-| Original list | → Guests tab |
+Every column is found by its **title**, not its letter, so you can move columns around or add
+new ones. Capitals, spaces and punctuation in a title don't matter ("Sub Group" = "sub-group"),
+but the whole title has to match. If a title is missing, misspelled, or used on two columns,
+the import stops, changes nothing, and says which one. The titles row is the first row (of the
+top 20) with an "Invite Status" title. The titles the script looks for are set at the top of the
+Guest import section of `Code.gs` (`MASTER_COLUMNS` and `MASTER_EVENTS`).
+
+| Original list column title | → Guests tab |
 |---|---|
-| A | side |
-| B | group |
-| C | sub-group |
-| E (full name) | first_name + last_name: the **last word** is the last name, everything before it the first name |
-| F | household |
-| G (Invite Status) | invite_status |
-| N (a 1) | grah-shanti **and** mehendi |
-| O, P, Q, R, S (a 1) | haldi, ceremony, sangeet, indian-wedding, reception |
-| T (titled **Guest ID**) | ← each guest's id is written back here (the import stops if T has another title) |
+| Soneri/Akhil | side |
+| Group | group |
+| Sub Group | sub-group |
+| Name (full name) | first_name + last_name: the **last word** is the last name, everything before it the first name |
+| Household | household |
+| Invite Status | invite_status |
+| Grah Shanti/Family Mehendi (a 1) | grah-shanti **and** mehendi |
+| Haldi, Civil Ceremony, Sangeet, Indian Wedding, Reception (a 1) | haldi, ceremony, sangeet, indian-wedding, reception |
+| Guest ID | ← each guest's id is written back here |
 | "hotel" column (found by its title) | hotel: which "Where to stay" the household sees after login. **LBL** = Live! by Loews and its booking link, **LA** = Loews Arlington and its booking link, **Back-up Hotel** = "coming soon" until that hotel is chosen and added to the website, **Booked by Wedding Party** = a thank-you, no link, **No Hotel Link** or blank = "coming soon", with no hotel named. Fill it in for one person or everyone in a family: blank cells take the family's value. Two different values in one family (e.g. LBL and LA) mean they see "coming soon", and the rows get a "Check this" note. Only family members who can log in count. Summary counts each choice by side. |
 | "Passcode" column | ← each guest's passcode, copied from Guests by Guest ID (added once, between "Check this" and "Contacted"; blank = can't log in yet; updated by every Update and by 4. Refresh, so don't type in it) |
 | "Check this" column | ← the script's notes on each row, so whoever owns a guest can fix it (added after your last column the first time; rewritten on every import, so don't type in it) |
@@ -176,7 +183,8 @@ under_age, drinks_alcohol and hotel_id aren't imported: fill them in in the Gues
 
 **Add and remove guests only in the master**, then run Update: a guest typed straight into
 Guests isn't in the master, so Update would set them to Not Invited. Don't rename column
-titles in either sheet: the script finds columns by their titles.
+titles in either sheet: the script finds columns by their titles (renaming one in the master
+stops the import until the title in `Code.gs` is changed to match).
 
 ### Who can log in, and what a family sees
 

@@ -1961,20 +1961,31 @@ function addMissingColumns() {
 // website's code is public.
 
 const MASTER_TAB = 'Wedding Guests Master'
-// Where each thing is in the original list, by column letter. The name is
-// split before its last word: "Mary Ann Smith" → Mary Ann | Smith.
-const MASTER_COLUMNS = { side: 'A', group: 'B', 'sub-group': 'C', name: 'E', household: 'F', invite_status: 'G' }
-// A 1 in these columns = invited to those events (by event_id). One column
-// can stand for more than one event (N: Grah Shanti and Mehendi).
-const MASTER_EVENTS = {
-  N: ['grah-shanti', 'mehendi'],
-  O: ['haldi'],
-  P: ['ceremony'],
-  Q: ['sangeet'],
-  R: ['indian-wedding'],
-  S: ['reception'],
+// Where each thing is in the original list, found by its column's title (in
+// any column, in any order). Titles are compared without capitals, spaces or
+// punctuation ("Sub Group" = "sub-group"), but the whole title must match.
+// The name is split before its last word: "Mary Ann Smith" → Mary Ann | Smith.
+const MASTER_COLUMNS = {
+  side: 'Soneri/Akhil',
+  group: 'Group',
+  'sub-group': 'Sub Group',
+  name: 'Name',
+  household: 'Household',
+  invite_status: 'Invite Status',
 }
-const MASTER_ID_COLUMN = 'T' // the guest ids are written into this column
+// A 1 in these columns = invited to those events (by event_id). One column
+// can stand for more than one event (Grah Shanti and Mehendi).
+const MASTER_EVENTS = [
+  { title: 'Grah Shanti/Family Mehendi', events: ['grah-shanti', 'mehendi'] },
+  { title: 'Haldi', events: ['haldi'] },
+  { title: 'Civil Ceremony', events: ['ceremony'] },
+  { title: 'Sangeet', events: ['sangeet'] },
+  { title: 'Indian Wedding', events: ['indian-wedding'] },
+  { title: 'Reception', events: ['reception'] },
+]
+const MASTER_ID_TITLE = 'Guest ID' // the guest ids are written into this column
+/** A title, compared loosely: "Sub-Group " → "subgroup". */
+const titleKey = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 const PREVIEW_TAB = 'Import Preview'
 
 /** Wedding RSVP → Guest import → 1. Preview (changes nothing). */
@@ -2137,7 +2148,7 @@ function planUpdate(master, events) {
   const rows = guestObjects(guests)
   const byGuestId = {}
   rows.forEach((g, i) => g.guest_id && (byGuestId[g.guest_id] = { g, row: i + 2 }))
-  const eventIds = [].concat(...Object.values(MASTER_EVENTS)).filter((id) => guests.header.includes(id))
+  const eventIds = [].concat(...MASTER_EVENTS.map((m) => m.events)).filter((id) => guests.header.includes(id))
   const nameOf = (id) => (events.find((ev) => ev.event_id === id) || {}).name || id
   const seen = {}
   const changed = []
@@ -2348,13 +2359,8 @@ function openMaster(ui) {
   return file
 }
 
-/** Column letters → index from 0: A → 0, O → 14. */
-function letterIndex(letters) {
-  return letters.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1
-}
-
 /**
- * The original list's guests: one per row with a name in column E, each with
+ * The original list's guests: one per row with a name (in the Name column), each with
  * first_name, last_name, side, group, sub-group, invite_status, events (ids),
  * existingId (their Guest ID cell), sheetRow, fullName, and checks (things to
  * look at).
@@ -2364,50 +2370,66 @@ function readMaster(file, events, rsvpd) {
   const tab = file.getSheetByName(MASTER_TAB)
   if (!tab) throw new UserError(`"${file.getName()}" has no tab called "${MASTER_TAB}".`)
   const data = tab.getDataRange().getDisplayValues()
-  const statusAt = letterIndex(MASTER_COLUMNS.invite_status)
-  // The titles row: the first with "Invite Status" in the status column.
-  const titleIndex = data.findIndex((r, i) => i < 20 && /invite\s*status/i.test(r[statusAt] || ''))
+  // The titles row: the first (of the top 20) with an "Invite Status" title.
+  const statusKey = titleKey(MASTER_COLUMNS.invite_status)
+  const titleIndex = data.findIndex((r, i) => i < 20 && r.some((t) => titleKey(t) === statusKey))
   if (titleIndex === -1) {
-    throw new UserError(`Couldn’t find the "Invite Status" title in column ${MASTER_COLUMNS.invite_status} of "${MASTER_TAB}".`)
+    throw new UserError(`Couldn’t find a column titled "${MASTER_COLUMNS.invite_status}" in the top rows of "${MASTER_TAB}".`)
   }
   const titles = data[titleIndex].map((t) => String(t).trim())
-  const idCol = letterIndex(MASTER_ID_COLUMN)
-  if (!/guest\s*id/i.test(titles[idCol] || '')) {
-    throw new UserError(`Column ${MASTER_ID_COLUMN} of "${MASTER_TAB}" should be titled "Guest ID" (it says "${titles[idCol] || ''}"), so the guest ids don’t land in the wrong column.`)
+  // Each column by its title. A missing or doubled title stops here, so
+  // nothing is read from (or written into) the wrong column.
+  const missing = []
+  const doubled = []
+  const find = (title) => {
+    const at = titles.map((t, i) => (titleKey(t) === titleKey(title) ? i : -1)).filter((i) => i >= 0)
+    if (!at.length) missing.push(`"${title}"`)
+    if (at.length > 1) doubled.push(`"${title}" (columns ${at.map((i) => columnLetter(i + 1)).join(', ')})`)
+    return at[0]
+  }
+  const at = Object.fromEntries(Object.keys(MASTER_COLUMNS).map((k) => [k, find(MASTER_COLUMNS[k])]))
+  const eventCols = MASTER_EVENTS.map((m) => ({ title: m.title, events: m.events, col: find(m.title) }))
+  const idCol = find(MASTER_ID_TITLE)
+  if (missing.length || doubled.length) {
+    throw new UserError(
+      `Some columns in "${MASTER_TAB}" (titles in row ${titleIndex + 1}) couldn’t be matched, so nothing was changed.\n\n` +
+        (missing.length ? `No column titled: ${missing.join(', ')}.\n` : '') +
+        (doubled.length ? `More than one column titled: ${doubled.join(', ')}.\n` : '') +
+        `\nThe titles found were: ${titles.filter(Boolean).map((t) => `"${t}"`).join(', ')}.\n\n` +
+        'Fix the title in your guest list (capitals, spaces and punctuation don’t matter), or tell whoever looks after the script.'
+    )
   }
   const eventIds = events.map((ev) => ev.event_id)
-  const mappedIds = [].concat(...Object.values(MASTER_EVENTS))
+  const mappedIds = [].concat(...MASTER_EVENTS.map((m) => m.events))
   mappedIds.forEach((id) => {
     if (!eventIds.includes(id)) throw new UserError(`The Events tab has no event "${id}".`)
   })
 
-  const cell = (r, letter) => String(r[letterIndex(letter)] || '').trim()
+  const cell = (r, col) => String(r[col] || '').trim()
   const contactCol = titles.findIndex((t) => /^contacted$/i.test(t)) // (-1 until it's added)
   const hotelCol = titles.findIndex((t) => /^hotel$/i.test(t)) // (found by its title; -1 if there isn't one)
   const people = []
   data.forEach((r, i) => {
     if (i <= titleIndex) return
-    const fullName = cell(r, MASTER_COLUMNS.name).replace(/\s+/g, ' ')
+    const fullName = cell(r, at.name).replace(/\s+/g, ' ')
     if (!fullName) return
     const words = fullName.split(' ')
     const last = words.length > 1 ? words.pop() : '' // (one word: a first name, no last name)
-    const typed = cell(r, MASTER_COLUMNS.invite_status)
+    const typed = cell(r, at.invite_status)
     const known = INVITE_STATUSES.find((s) => s.code === statusCode(typed))
     people.push({
       sheetRow: i + 1,
       fullName,
       first_name: words.join(' '),
       last_name: last,
-      household: cell(r, MASTER_COLUMNS.household),
-      side: cell(r, MASTER_COLUMNS.side),
-      group: cell(r, MASTER_COLUMNS.group),
-      'sub-group': cell(r, MASTER_COLUMNS['sub-group']),
+      household: cell(r, at.household),
+      side: cell(r, at.side),
+      group: cell(r, at.group),
+      'sub-group': cell(r, at['sub-group']),
       invite_status: known ? known.label : typed, // (the dropdown's exact wording)
       knownStatus: !!known,
       events: [].concat(
-        ...Object.keys(MASTER_EVENTS)
-          .filter((letter) => /^(1(\.0+)?|true)$/i.test(cell(r, letter)))
-          .map((letter) => MASTER_EVENTS[letter])
+        ...eventCols.filter((m) => /^(1(\.0+)?|true)$/i.test(cell(r, m.col))).map((m) => m.events)
       ),
       existingId: String(r[idCol] || '').trim(),
       contactTyped: contactCol < 0 ? '' : String(r[contactCol] || '').trim(),
@@ -2432,7 +2454,7 @@ function readMaster(file, events, rsvpd) {
     ;(sameName[key] = sameName[key] || []).push(p)
   })
   // The website's events (A: All Events / B: Some Events are about these).
-  const mapped = [].concat(...Object.values(MASTER_EVENTS))
+  const mapped = [].concat(...MASTER_EVENTS.map((m) => m.events))
   const siteIds = events.filter((ev) => !isPlannerOnly(ev) && mapped.includes(ev.event_id)).map((ev) => ev.event_id)
   // Each household's hotel: blank cells follow the family's filled-in value
   // (and get it in the wedding sheet too); two different filled-in values
@@ -2486,16 +2508,16 @@ function readMaster(file, events, rsvpd) {
     }
     p.checks = checks
   })
-  return { file, tab, data, titleRow: titleIndex + 1, titles, idCol, contactCol, people }
+  return { file, tab, data, titleRow: titleIndex + 1, titles, idCol, at, eventCols, contactCol, people }
 }
 
 /** Fills the Import Preview tab (made if needed) and returns it. */
 function writePreview(ss, file, master, events) {
   const sheet = ss.getSheetByName(PREVIEW_TAB) || ss.insertSheet(PREVIEW_TAB)
-  const mapped = [].concat(...Object.values(MASTER_EVENTS))
+  const mapped = [].concat(...MASTER_EVENTS.map((m) => m.events))
   const eventIds = events.map((ev) => ev.event_id).filter((id) => mapped.includes(id)) // (in the Events tab's order)
   const nameOf = (id) => (events.find((ev) => ev.event_id === id) || {}).name || id
-  const title = (letter) => `${letter} “${master.titles[letterIndex(letter)] || ''}”`
+  const title = (col) => `${columnLetter(col + 1)} “${master.titles[col] || ''}”`
   const header = ['Row in your list', 'Name in your list', 'first_name', 'last_name', 'household', 'side', 'group', 'sub-group', 'invite_status']
     .concat(eventIds, ['Check this'])
   const W = header.length
@@ -2509,10 +2531,10 @@ function writePreview(ss, file, master, events) {
     line(`Preview made ${Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'MMM d, h:mm a')}. Nothing has been changed.`),
     line(`Reading: "${file.getName()}" → ${MASTER_TAB} (titles in row ${master.titleRow}). Guest ids go into ${columnLetter(master.idCol + 1)} “${master.titles[master.idCol]}”.`),
     line(
-      `Columns: ${title(MASTER_COLUMNS.name)} → first_name + last_name · ${title(MASTER_COLUMNS.side)} → side · ` +
-        `${title(MASTER_COLUMNS.group)} → group · ${title(MASTER_COLUMNS['sub-group'])} → sub-group · ` +
-        `${title(MASTER_COLUMNS.household)} → household · ${title(MASTER_COLUMNS.invite_status)} → invite_status · ` +
-        Object.keys(MASTER_EVENTS).map((l) => `${title(l)} → ${MASTER_EVENTS[l].map(nameOf).join(' + ')}`).join(' · ')
+      `Columns: ${title(master.at.name)} → first_name + last_name · ${title(master.at.side)} → side · ` +
+        `${title(master.at.group)} → group · ${title(master.at['sub-group'])} → sub-group · ` +
+        `${title(master.at.household)} → household · ${title(master.at.invite_status)} → invite_status · ` +
+        master.eventCols.map((m) => `${title(m.col)} → ${m.events.map(nameOf).join(' + ')}`).join(' · ')
     ),
     line(`${master.people.length} guests · ${byStatus.join(' · ')}${other ? ` · blank or other: ${other}` : ''}`),
     line(
