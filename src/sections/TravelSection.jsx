@@ -143,9 +143,10 @@ const topics = [
 // The "Where to stay" card for this invitation (see HOTELS above).
 function WhereToStay({ stay }) {
   const hotel = HOTELS[stay]
+  // (Just a message, no button: a light blue outline instead of a filled box.)
   if (stay === 'booked') {
     return (
-      <div className="travel-callout">
+      <div className="travel-callout travel-callout-outline">
         <p className="travel-callout-title">Your room is all set</p>
         <p>
           The wedding party has already booked your room, so there’s nothing you need to do. Thank you for making the
@@ -156,7 +157,7 @@ function WhereToStay({ stay }) {
   }
   if (!hotel) {
     return (
-      <div className="travel-callout">
+      <div className="travel-callout travel-callout-outline">
         <p className="travel-callout-title">Hotel details coming soon</p>
         <p>More details on where to stay and how to book your room are coming very soon.</p>
       </div>

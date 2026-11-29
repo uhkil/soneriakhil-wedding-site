@@ -2800,6 +2800,14 @@ img.nugget-photo {
   color: var(--ink);
 }
 
+/* "Coming soon" and "Your room is all set": a light blue outline on the dark
+   card, with light text, instead of the filled box. */
+.travel-callout.travel-callout-outline {
+  background: none;
+  border: 1.5px solid var(--paper);
+  color: var(--paper);
+}
+
 .travel-text .travel-callout-title {
   margin-bottom: 6px;
   font: 700 1.1rem/1.25 var(--font-ui);
